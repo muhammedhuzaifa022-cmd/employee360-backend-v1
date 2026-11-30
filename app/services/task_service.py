@@ -262,7 +262,7 @@ def create_tasks(db: Session, actor: User, body: TaskCreate) -> list[Task]:
                     priority=body.priority, status=TaskStatus.NOT_STARTED)
         db.add(task)
         db.flush()
-        _log(db, task, actor, f"Created by {actor.full_name}")
+        _log(db, task, actor, f"Created by {actor.display_name}")
         _notify(db, actor, task, [person], f'New task assigned: "{task.title}"',
                 NotificationCategory.TASK_ASSIGNED)
         created.append(task.id)
@@ -292,7 +292,7 @@ def update_task(db: Session, actor: User, task_id: int, body: TaskUpdate) -> Tas
             edited.append("project")
 
     if edited:
-        _log(db, task, actor, f"Edited ({', '.join(edited)}) by {actor.full_name}")
+        _log(db, task, actor, f"Edited ({', '.join(edited)}) by {actor.display_name}")
 
     new_assignee_id = changes.get("assignee_id")
     if new_assignee_id is not None and new_assignee_id != task.assignee_id:
@@ -307,7 +307,7 @@ def update_task(db: Session, actor: User, task_id: int, body: TaskUpdate) -> Tas
         old_name = task.assignee.full_name
         task.assignee_id = new_person.id
         _log(db, task, actor, f"Reassigned from {old_name} to {new_person.full_name} "
-                              f"by {actor.full_name}")
+                              f"by {actor.display_name}")
         _notify(db, actor, task, [new_person], f'New task assigned: "{task.title}"',
                 NotificationCategory.TASK_ASSIGNED)
 
@@ -325,7 +325,7 @@ def change_deadline(db: Session, actor: User, task_id: int, new_due: date) -> Ta
         old = task.due_date
         task.due_date = new_due
         _log(db, task, actor, f"Deadline changed from {fmt_date(old)} to {fmt_date(new_due)} "
-                              f"by {actor.full_name}")
+                              f"by {actor.display_name}")
         _notify(db, actor, task, [task.assignee_id],
                 f'Deadline changed for "{task.title}": now due {fmt_date(new_due)}',
                 NotificationCategory.TASK_DEADLINE_CHANGED)
@@ -340,7 +340,7 @@ def reschedule(db: Session, actor: User, task_id: int, new_start: date) -> Task:
     if new_start != task.start_date:
         length = task.due_date - task.start_date
         task.start_date, task.due_date = new_start, new_start + length
-        _log(db, task, actor, f"Rescheduled to {fmt_date(new_start)} by {actor.full_name}")
+        _log(db, task, actor, f"Rescheduled to {fmt_date(new_start)} by {actor.display_name}")
         _notify(db, actor, task, [task.assignee_id],
                 f'Task rescheduled: "{task.title}" now starts {fmt_date(new_start)}',
                 NotificationCategory.TASK_RESCHEDULED)
@@ -366,7 +366,7 @@ def set_status(db: Session, actor: User, task_id: int, new_status: TaskStatus) -
         old = task.status
         task.status = new_status
         _log(db, task, actor, f"Status changed from {old.value} to {new_status.value} "
-                              f"by {actor.full_name}")
+                              f"by {actor.display_name}")
         db.commit()
     return _reload(db, actor, task.id)
 
@@ -380,9 +380,9 @@ def submit_for_review(db: Session, actor: User, task_id: int) -> Task:
         raise ConflictError("This task is already waiting for review", code="ALREADY_SUBMITTED")
     task.status = TaskStatus.SUBMITTED
     task.submitted_at = utc_now()
-    _log(db, task, actor, f"Submitted for review by {actor.full_name}")
+    _log(db, task, actor, f"Submitted for review by {actor.display_name}")
     _notify(db, actor, task, _reviewers(db, task),
-            f'{actor.full_name} submitted "{task.title}" for review',
+            f'{actor.display_name} submitted "{task.title}" for review',
             NotificationCategory.TASK_SUBMITTED)
     db.commit()
     return _reload(db, actor, task.id)
@@ -395,7 +395,7 @@ def approve(db: Session, actor: User, task_id: int, rating: int) -> Task:
     task.status = TaskStatus.COMPLETED
     task.completed_on = company_today()
     task.rating = rating
-    _log(db, task, actor, f"Approved by {actor.full_name} (rating {rating})")
+    _log(db, task, actor, f"Approved by {actor.display_name} (rating {rating})")
     _notify(db, actor, task, [task.assignee_id],
             f'Your task "{task.title}" was approved (rating {rating})',
             NotificationCategory.TASK_APPROVED)
@@ -410,7 +410,7 @@ def request_changes(db: Session, actor: User, task_id: int, reason: str) -> Task
     task.completed_on = None
     task.rating = None
     db.add(TaskComment(task_id=task.id, author_id=actor.id, body=f"Changes requested: {reason}"))
-    _log(db, task, actor, f"Changes requested by {actor.full_name}: {reason}")
+    _log(db, task, actor, f"Changes requested by {actor.display_name}: {reason}")
     _notify(db, actor, task, [task.assignee_id],
             f'Changes requested on "{task.title}": {reason}',
             NotificationCategory.TASK_REJECTED)
@@ -423,10 +423,12 @@ def add_comment(db: Session, actor: User, task_id: int, body: str) -> CommentOut
     task = get_visible(db, actor, task_id)
     comment = TaskComment(task_id=task.id, author_id=actor.id, body=body)
     db.add(comment)
-    _log(db, task, actor, f"Comment added by {actor.full_name}")
+    _log(db, task, actor, f"Comment added by {actor.display_name}")
     people = [task.assignee_id] + ([task.assigned_by_id] if task.assigned_by_id else [])
     _notify(db, actor, task, people,
-            f'{actor.full_name} commented on "{task.title}"', NotificationCategory.TASK_COMMENT)
+            (f'{actor.display_name} sent a pending update on "{task.title}"'
+             if actor.id == task.assignee_id else
+             f'{actor.display_name} commented on "{task.title}"'), NotificationCategory.TASK_COMMENT)
     db.commit()
     db.refresh(comment)
     return _comment_out(actor, db.scalar(

@@ -75,5 +75,11 @@ class User(TimestampMixin, Base):
         CheckConstraint("team_lead_id IS NULL OR team_lead_id <> id", name="not_own_team_lead"),
     )
 
+    @property
+    def display_name(self) -> str:
+        """Name shown to other people. The admin account is the company director,
+        so messages say "Director" instead of the person's name."""
+        return "Director" if self.role == UserRole.ADMIN else self.full_name
+
     def __repr__(self) -> str:
         return f"<User {self.id} {self.email} {self.role.value}>"

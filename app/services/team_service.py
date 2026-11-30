@@ -108,9 +108,9 @@ def _notify_move(db: Session, actor: User, target: User, old_lead_id: int | None
 
     if target.team_lead_id is not None:
         lead = db.get(User, target.team_lead_id)
-        send(target.id, f"You were added to {lead.full_name}'s team by {actor.full_name}")
+        send(target.id, f"You were added to {lead.full_name}'s team by {actor.display_name}")
         send(lead.id, f"{target.full_name} joined your team")
     else:
-        send(target.id, f"You were removed from your team by {actor.full_name}")
+        send(target.id, f"You were removed from your team by {actor.display_name}")
     if old_lead_id is not None:
         send(old_lead_id, f"{target.full_name} left your team")

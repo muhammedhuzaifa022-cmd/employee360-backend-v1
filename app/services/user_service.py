@@ -214,10 +214,10 @@ def _notify_account_changes(db: Session, actor: User, user: User, old_role: User
     """Tell the person when an admin changes their role or department."""
     messages = []
     if user.role != old_role:
-        messages.append(f"Your role was changed to {ROLE_LABEL[user.role]} by {actor.full_name}")
+        messages.append(f"Your role was changed to {ROLE_LABEL[user.role]} by {actor.display_name}")
     if user.department_id != old_department_id and user.department_id is not None:
         dept = department_service.get(db, user.department_id)
-        messages.append(f"You were moved to the {dept.name} department by {actor.full_name}")
+        messages.append(f"You were moved to the {dept.name} department by {actor.display_name}")
     for text in messages:
         notification_service.notify(db, [user], text, category=NotificationCategory.ACCOUNT,
                                     entity_type="user", entity_id=user.id)

@@ -19,6 +19,7 @@ class TaskPerson(BaseModel):
 
     id: int
     full_name: str
+    display_name: str  # "Director" for the admin account
     designation: str
     department: DepartmentOut | None
 
