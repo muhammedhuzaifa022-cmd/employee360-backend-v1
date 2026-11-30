@@ -737,6 +737,17 @@ align-items: center;
 gap: 8px;
 flex-wrap: wrap
 }
+.tcard .desc {
+font-size: 12.5px;
+color: var(--ink2);
+line-height: 1.45;
+margin: 2px 0 4px;
+white-space: pre-line;
+display: -webkit-box;
+-webkit-line-clamp: 2;
+-webkit-box-orient: vertical;
+overflow: hidden;
+}
 .tcard .meta {
 display: flex;
 align-items: center;
@@ -2541,6 +2552,7 @@ return `
 <div class="lead"></div>
 <div class="body">
 <div class="title">${esc(t.title)}</div>
+${t.desc ? `<div class="desc">${esc(t.desc)}</div>` : ''}
 <div class="meta">
 <span style="display:flex;align-items:center;gap:5px">${avatar(emp.name, 18)} ${esc(emp.name.split(' ')[0])}</span>
 <span class="sep">·</span><span>${t.proj ? esc(P(t.proj)?.name || '---') : 'Independent'}</span>
@@ -3885,7 +3897,7 @@ const body = `
 <span class="tag ${t.prio}">${t.prio} priority</span>
 <span class="tag ${dm.cls === 'over' ? 'bad' : dm.cls === 'today' ? 'warn' : 'mute'}">${dm.txt}</span>
 </div>
-${t.desc ? `<p style="font-size:13.5px;color:var(--ink2);line-height:1.6;margin:0 0 4px">${esc(t.desc)}</p>` : ''}
+${t.desc ? `<p style="font-size:13.5px;color:var(--ink2);line-height:1.6;margin:0 0 4px;white-space:pre-line">${esc(t.desc)}</p>` : ''}
 <div class="kv">
 <div><span>Assigned to</span><b>${avatar(U(t.emp).name, 22)} ${esc(U(t.emp).name)}</b></div>
 <div><span>Assigned by</span><b>${esc(U(t.by).name)}</b></div>
@@ -4197,8 +4209,8 @@ sub: 'Create a task and route it to your team.',
 body: `
 <label>Title</label>
 <input id="f1" placeholder="e.g. Finalise onboarding flow">
-<label>Description <span style="font-weight:500;text-transform:none">(optional)</span></label>
-<textarea id="f2" rows="2" placeholder="Any context the assignee needs..."></textarea>
+<label>Description</label>
+<textarea id="f2" rows="3" placeholder="Explain what needs to be done..."></textarea>
 <label>Assign to</label>
 <select id="f3" multiple size="4">
 ${S.users.filter(u => u.active && u.role !== 'admin').map(u => `<option value="${u.id}" ${u.id === emp ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}
@@ -4225,6 +4237,7 @@ const ti = $('#f1').value.trim();
 const es = [...$('#f3').selectedOptions].map(o => parseInt(o.value)); // IDs must be numbers
 const s = $('#f5').value, d = $('#f6').value;
 if (!ti) {toast('Enter a task title', 'bad'); return false}
+if (!$('#f2').value.trim()) {toast('Enter a task description', 'bad'); return false}
 if (!es.length) {toast('Select at least one employee', 'bad'); return false}
 if (!s || !d || d < s) {toast('Due date must be on or after the start date', 'bad'); return false}
 const desc = $('#f2').value;

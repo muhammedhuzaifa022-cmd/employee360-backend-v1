@@ -109,7 +109,7 @@ def _title(v: str | None) -> str | None:
 class TaskCreate(BaseModel):
     """'Assign task' form. One task is created for EACH selected person."""
     title: str = Field(min_length=1, max_length=200, examples=["Finalise onboarding flow"])
-    description: str = Field(default="", max_length=5000)
+    description: str = Field(max_length=5000, description="Required: what the assignee must do")
     assignee_ids: list[int] = Field(min_length=1, max_length=MAX_ASSIGNEES,
                                     description="At least one person")
     project_id: int | None = Field(default=None, ge=1, description="null = Independent task")
@@ -126,7 +126,10 @@ class TaskCreate(BaseModel):
     @field_validator("description")
     @classmethod
     def tidy_description(cls, v: str) -> str:
-        return v.strip()
+        v = v.strip()
+        if not v:
+            raise ValueError("Description is required")
+        return v
 
     @field_validator("assignee_ids")
     @classmethod
