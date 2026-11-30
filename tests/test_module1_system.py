@@ -64,3 +64,11 @@ def test_frontend_served(client):
     r = client.get("/app/")
     assert r.status_code == 200
     assert "Employee360" in r.text
+
+
+def test_frontend_page_is_never_served_stale(client):
+    r = client.get("/app/")
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
+    # unchanged page -> cheap 304, still fresh-checked
+    r2 = client.get("/app/", headers={"If-None-Match": r.headers["etag"]})
+    assert r2.status_code == 304

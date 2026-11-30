@@ -28,6 +28,16 @@ if settings.CORS_ORIGINS:
         
     )
 
+@app.middleware("http")
+async def always_fresh_frontend(request, call_next):
+    """Browsers must re-check the web page on every visit, so updates show up
+    without Ctrl+F5. Unchanged pages still load fast (304 via ETag)."""
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/app"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 register_exception_handlers(app)
 app.include_router(api_router, prefix=settings.API_V1_PREFIX)
 
