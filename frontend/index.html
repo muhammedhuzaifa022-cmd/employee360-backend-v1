@@ -1953,7 +1953,8 @@ if (!usersRes.ok) throw new Error("Failed to fetch users");
 const usersData = await usersRes.json();
 S.users = usersData.items.map(u => ({
 id: u.id.toString(),
-name: u.full_name,
+// The admin account is the company director: show the title, not the person's name
+name: u.role === 'admin' ? 'Director' : u.full_name,
 email: u.email,
 role: u.role,
 dept: u.department ? u.department.name : 'Management',
@@ -2305,7 +2306,7 @@ ${nav.map(n => `<a class="${view === n.id ? 'on' : ''}" onclick="go('${n.id}')" 
 <main>
 <div class="top">
 <div><h1>${TITLES[view]}</h1><div class="sub">${subline}</div></div>
-<div class="who-chip" onclick="go('inbox')" title="Notifications">${avatar(u.name, 34)}<div class="uinfo"><b>${esc(u.name)}</b><span class="role">${u.role}</span></div></div>
+<div class="who-chip" onclick="go('inbox')" title="Notifications">${avatar(u.name, 34)}<div class="uinfo"><b>${esc(u.name)}</b><span class="role">${u.role === 'admin' ? 'Director' : u.role}</span></div></div>
 </div>
 <div class="view">${VIEWS[view]()}</div>
 </main>
@@ -3527,8 +3528,10 @@ ${bar(pr, pr >= 100 ? 'ok' : '')}
 }
 /* ============ TEAM ============ */
 function teamView() {
-const deps = [...new Set(S.users.map(u => u.dept))];
-const list = S.users.filter(u => !flt.dep || u.dept === flt.dep);
+// The director (admin account) is not part of the team list - hidden for everyone
+const people = S.users.filter(u => u.role !== 'admin');
+const deps = [...new Set(people.map(u => u.dept))];
+const list = people.filter(u => !flt.dep || u.dept === flt.dep);
 return `
 <div class="card" style="padding:14px 16px">
 <div class="row" style="justify-content:space-between">
