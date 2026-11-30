@@ -1982,10 +1982,17 @@ end: p.end_date,
 prio: p.priority
 }));
 // 4. Fetch Tasks
-const tasksRes = await fetch('https://employee360-backend-v1.onrender.com/api/v1/tasks?page_size=100', { headers });
+// The server returns at most 100 tasks per page (earliest due first), so read
+// every page - otherwise newer tasks silently disappear once there are >100.
+const taskItems = [];
+for (let page = 1; ; page++) {
+const tasksRes = await fetch(`https://employee360-backend-v1.onrender.com/api/v1/tasks?page_size=100&page=${page}`, { headers });
 if (!tasksRes.ok) throw new Error("Failed to fetch tasks");
 const tasksData = await tasksRes.json();
-S.tasks = tasksData.items.map(t => ({
+taskItems.push(...tasksData.items);
+if (!tasksData.pages || page >= tasksData.pages) break;
+}
+S.tasks = taskItems.map(t => ({
 id: t.id.toString(),
 title: t.title,
 desc: t.description || '',
@@ -2168,8 +2175,12 @@ const me = () => U(S.me);
 const role = () => me().role;
 const isAdmin = () => role() === 'admin';
 const canManage = () => role() === 'teamlead' || role() === 'admin';
+/* Team leads RECEIVE tasks (they brief their team verbally); only admins create/assign/manage tasks. */
+const canAssign = () => isAdmin();
+/* Pages a team lead does not need: attendance is admin work, performance is shown to them by the owner. */
+const ADMIN_ONLY_VIEWS = ['attendance', 'hierarchy', 'performance', 'workload'];
 const nid = p => p + (S.uid++);
-const vis = () => canManage() ? S.tasks : S.tasks.filter(t => t.emp === S.me);
+const vis = () => canAssign() ? S.tasks : S.tasks.filter(t => t.emp === S.me);
 /* ============ DERIVED ============ */
 const od = t => t.status !== 'Completed' && t.due < today;
 const stClass = s => ({'Completed': 'ok', 'In Progress': 'warn', 'Delayed': 'bad', 'On Hold': 'mute', 'Submitted for Review': 'blue', 'Not Started': 'mute'}[s] || 'mute');
@@ -2259,21 +2270,22 @@ function render() {
 const R = $('#root');
 if (!S.me || !S.users.find(u => u.id === S.me && u.active)) {R.innerHTML = authView(); return }
 if (!VIEWS[view]) view = 'home';
+if (role() === 'teamlead' && ADMIN_ONLY_VIEWS.includes(view)) view = 'home';
 const m = canManage();
 const unread = S.notes.filter(n => n.to === S.me && !n.read).length;
 const pendingLeaves = S.leaves.filter(l => l.status === 'Pending' && l.emp !== S.me).length;
 const nav = [
 {id: 'home', label: 'Home', ico: 'home'},
-{id: 'tasks', label: m ? 'Tasks' : 'My tasks', ico: 'tasks'},
+{id: 'tasks', label: canAssign() ? 'Tasks' : 'My tasks', ico: 'tasks'},
 {id: 'leaves', label: 'Leave', ico: 'leave', badge: m ? pendingLeaves : 0},
 {id: 'calendar', label: 'Calendar', ico: 'cal'},
 {id:'reports',label:'Daily Reports',ico:'tasks'},
-...(m || me().role === 'hr' ? [{id:'attendance',label:'Attendance',ico:'cal'}] : []),
+...(isAdmin() || me().role === 'hr' ? [{id:'attendance',label:'Attendance',ico:'cal'}] : []),
 {id: 'projects', label: 'Projects', ico: 'proj'},
-...(m ? [{id: 'hierarchy', label: 'Hierarchy', ico: 'team'}] : []),
+...(isAdmin() ? [{id: 'hierarchy', label: 'Hierarchy', ico: 'team'}] : []),
 ...(m ? [{id: 'team', label: 'Team', ico: 'team'}] : []),
-{id: 'performance', label: 'Performance', ico: 'perf'},
-...(m ? [{id: 'workload', label: 'Workload', ico: 'load'}] : []),
+...(role() !== 'teamlead' ? [{id: 'performance', label: 'Performance', ico: 'perf'}] : []),
+...(isAdmin() ? [{id: 'workload', label: 'Workload', ico: 'load'}] : []),
 {id: 'inbox', label: 'Inbox', ico: 'inbox', badge: unread}
 ];
 const u = me();
@@ -2371,7 +2383,7 @@ save();
 render();
 }
 /* ============ HOME ============ */
-function homeView() {return canManage() ? leadHome() : employeeHome()}
+function homeView() {return canAssign() ? leadHome() : employeeHome()}
 function greeting() {const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'}
 function employeeHome() {
 const mine = S.tasks.filter(t => t.emp === S.me);
@@ -2384,7 +2396,7 @@ const inReview = mine.filter(t => t.status === 'Submitted for Review');
 const myLeaves = S.leaves.filter(l => l.emp === S.me).sort((a, b) => b.createdAt < a.createdAt ? 1 : -1);
 const pendingLeaves = myLeaves.filter(l => l.status === 'Pending');
 const upcomingLeaves = myLeaves.filter(l => l.status === 'Approved' && l.from >= today).sort((a, b) => a.from < b.from ? -1 : 1);
-const p = perf(S.me);
+const p = role() === 'teamlead' ? null : perf(S.me);
 const first = me().name.split(' ')[0];
 return `
 <div class="card" style="background:linear-gradient(135deg,var(--acc-soft),var(--card));border-color:var(--acc-line)">
@@ -3123,7 +3135,7 @@ class="w-full text-center tracking-widest text-2xl font-bold bg-slate-50 border 
 }
 /* ============ TASKS VIEW ============ */
 function tasksView() {
-const m = canManage();
+const m = canAssign();
 let list = vis();
 if (flt.q) {const q = flt.q.toLowerCase(); list = list.filter(t => (t.title + ' ' + U(t.emp).name + ' ' + (t.proj ? (P(t.proj)?.name || '') : '')).toLowerCase().includes(q))}
 if (flt.emp) list = list.filter(t => t.emp === flt.emp);
@@ -3397,12 +3409,14 @@ save(); render(); toast('Request rejected', 'warn');
 }
 /* ============ CALENDAR ============ */
 function calendarView() {
-const m = canManage();
+const m = canAssign();
 const first = monday(calM);
 const days = [...Array(42)].map((_, i) => addD(first, i));
 const mo = calM.slice(0, 7);
 const base = vis().filter(t => !flt.emp || t.emp === flt.emp);
-const on = d => base.filter(t => t.start === d);
+// A task appears on its start date AND on its due date (so the deadline is visible too)
+const on = d => base.filter(t => t.start === d || t.due === d);
+const dueTag = (t, d) => (t.due === d && t.start !== d) ? ' (due)' : '';
 const mname = new Date(calM + 'T00:00:00Z').toLocaleDateString(undefined, {month: 'long', year: 'numeric', timeZone: 'UTC'});
 const sel = on(selD).sort((a, b) => a.due < b.due ? -1 : 1);
 const sname = fmtLong(selD);
@@ -3426,7 +3440,7 @@ ${days.map(d => {
 const l = on(d);
 return `<div class="${d.slice(0, 7) !== mo ? 'out' : ''} ${d === today ? 'tod' : ''} ${d === selD ? 'sel' : ''}" onclick="selD='${d}';render()" ondragover="event.preventDefault()" ondrop="dropD(event,'${d}')">
 <span class="dn">${+d.slice(8)}</span>
-${l.slice(0, 3).map(t => `<a class="ct ${t.prio}" data-st="${t.status}" draggable="${m}" ondragstart="event.dataTransfer.setData('text/plain','${t.id}')" onclick="event.stopPropagation();showT('${t.id}')" title="${esc(t.title)}">${esc(t.title)}${nm(t)}</a>`).join('')}
+${l.slice(0, 3).map(t => `<a class="ct ${t.prio}" data-st="${t.status}" draggable="${m}" ondragstart="event.dataTransfer.setData('text/plain','${t.id}')" onclick="event.stopPropagation();showT('${t.id}')" title="${esc(t.title)}${dueTag(t, d)}">${esc(t.title)}${dueTag(t, d)}${nm(t)}</a>`).join('')}
 ${l.length > 3 ? `<span class="more">+${l.length - 3} more</span>` : ''}
 </div>`;
 }).join('')}
@@ -3438,20 +3452,20 @@ ${l.length > 3 ? `<span class="more">+${l.length - 3} more</span>` : ''}
 <h2 style="font-size:14px">${sname}</h2>
 ${m ? `<button class="btn sm" onclick="taskForm('${flt.emp || ''}','${selD}')">${icon('plus')} Assign</button>` : ''}
 </div>
-<p style="font-size:11.5px;color:var(--mute);margin:0 0 12px;font-weight:600">${sel.length} task${sel.length === 1 ? '' : 's'} starting</p>
+<p style="font-size:11.5px;color:var(--mute);margin:0 0 12px;font-weight:600">${sel.length} task${sel.length === 1 ? '' : 's'} starting or due</p>
 ${sel.length ? sel.map(t => `
 <div class="ti" onclick="showT('${t.id}')">
-<div class="row" style="justify-content:space-between;gap:6px"><b>${esc(t.title)}</b><span class="tag ${stClass(t.status)}" style="font-size:10px">${t.status}</span></div>
+<div class="row" style="justify-content:space-between;gap:6px"><b>${esc(t.title)}${dueTag(t, selD)}</b><span class="tag ${stClass(t.status)}" style="font-size:10px">${t.status}</span></div>
 <div class="m">${esc(U(t.emp).name)} · ${t.proj ? esc(P(t.proj)?.name || '---') : 'Independent'}</div>
 <div class="m">${fmtD(t.start)} → ${fmtD(t.due)} · ${t.hours}h</div>
-</div>`).join('') : emptyState('cal', 'Nothing scheduled', 'No tasks start on this date.')}
+</div>`).join('') : emptyState('cal', 'Nothing scheduled', 'No tasks start or are due on this date.')}
 </div>
 </div>
 `;
 }
 async function dropD(e, d) {
 e.preventDefault();
-if (!canManage()) return;
+if (!canAssign()) return;
 const taskId = e.dataTransfer.getData('text/plain');
 const t = T(taskId);
 if (!t || t.start === d) return;
@@ -3861,7 +3875,7 @@ if (mine && !['Completed', 'Submitted for Review'].includes(t.status)) {
 actions += `<select id="ns" style="width:auto;min-width:150px;flex:0 1 auto">${['Not Started', 'In Progress', 'On Hold', 'Delayed'].map(s => `<option ${t.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select><button class="btn sm" onclick="setS('${id}')">Update status</button><button class="btn ok sm" onclick="submitT('${id}')">${icon('check')} Submit for review</button>`;
 }
 if (m && t.status === 'Submitted for Review') actions += `<button class="btn ok sm" onclick="approveFlow('${id}')">${icon('check')} Approve</button><button class="btn bad sm" onclick="rejectFlow('${id}')">Request changes</button>`;
-if (m) actions += `<button class="btn ghost sm" onclick="deadlineFlow('${id}')">${icon('clock')} Change deadline</button><button class="btn ghost sm" onclick="delT('${id}')">Delete</button>`;
+if (canAssign()) actions += `<button class="btn ghost sm" onclick="deadlineFlow('${id}')">${icon('clock')} Change deadline</button><button class="btn ghost sm" onclick="delT('${id}')">Delete</button>`;
 const body = `
 <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:14px">
 <span class="tag ${stClass(t.status)}">${t.status}</span>

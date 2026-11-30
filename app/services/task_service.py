@@ -201,8 +201,7 @@ def _check_assignee(db: Session, actor: User, user_id: int) -> User:
 
 def _require_manage(actor: User, task: Task) -> None:
     if not P.can_manage_task(actor, task):
-        raise ForbiddenError("Only an admin or this employee's team lead can do this",
-                             code="CANNOT_MANAGE_TASK")
+        raise ForbiddenError("Only an admin can do this", code="CANNOT_MANAGE_TASK")
 
 
 def _require_assignee(actor: User, task: Task) -> None:
@@ -245,9 +244,8 @@ def _reload(db: Session, actor: User, task_id: int) -> Task:
 
 # ================================================================ create
 def create_tasks(db: Session, actor: User, body: TaskCreate) -> list[Task]:
-    if not P.is_manager(actor):
-        raise ForbiddenError("Only admins and team leads can create tasks",
-                             code="ROLE_NOT_ALLOWED")
+    if not P.is_admin(actor):
+        raise ForbiddenError("Only admins can create tasks", code="ROLE_NOT_ALLOWED")
     project = _check_project(db, actor, body.project_id)
     assignees = [_check_assignee(db, actor, uid) for uid in body.assignee_ids]
     start = body.start_date or company_today()

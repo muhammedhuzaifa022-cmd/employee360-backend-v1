@@ -64,15 +64,13 @@ def can_manage_user(actor: User, target: User) -> bool:
 
 
 def can_assign_task_to(actor: User, target: User) -> bool:
-    """Frontend rule: tasks go to active non-admin users."""
+    """
+    Tasks go to active non-admin users, and only an admin assigns them.
+    Team leads RECEIVE tasks and brief their team verbally - they do not assign.
+    """
     if not target.is_active or target.role == UserRole.ADMIN:
         return False
-    if is_admin(actor):
-        return True
-    if is_team_lead(actor):
-        return target.id == actor.id or (in_reach(actor, target)
-                                         and target.role == UserRole.EMPLOYEE)
-    return False
+    return is_admin(actor)
 
 
 def can_decide_leave(actor: User, requester: User) -> bool:
@@ -101,15 +99,9 @@ def can_view_task(actor: User, task: Task) -> bool:
 def can_manage_task(actor: User, task: Task) -> bool:
     """
     Edit details, change deadline, reschedule, reassign, delete.
-    Admin: any task. Team lead: tasks of employees in their department, and their own.
+    Admin only - team leads receive tasks, they do not manage them.
     """
-    if is_admin(actor):
-        return True
-    if not is_team_lead(actor):
-        return False
-    if task.assignee_id == actor.id:
-        return True
-    return in_reach(actor, task.assignee) and task.assignee.role == UserRole.EMPLOYEE
+    return is_admin(actor)
 
 
 def can_review_task(actor: User, task: Task) -> bool:
