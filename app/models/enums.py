@@ -13,6 +13,13 @@ class UserRole(str, Enum):
     EMPLOYEE = "employee"
 
 
+class Shift(str, Enum):
+    """Work shift. Teams (team lead -> employees) are organised per shift."""
+    MORNING = "morning"
+    AFTERNOON = "afternoon"
+    OTHER = "other"
+
+
 class TaskStatus(str, Enum):
     NOT_STARTED = "Not Started"
     IN_PROGRESS = "In Progress"

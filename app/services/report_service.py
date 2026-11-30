@@ -111,15 +111,8 @@ def get_team_reports(
 
     # Team leads can only see reports from their department.
     if role == "teamlead":
-        if not getattr(current_user, "department_id", None):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Your account does not have a department assigned"
-            )
-
-        query = query.filter(
-            User.department_id == current_user.department_id
-        )
+        # Only their own team (the hierarchy)
+        query = query.filter(User.team_lead_id == current_user.id)
 
     # Optional date filter.
     if report_date:

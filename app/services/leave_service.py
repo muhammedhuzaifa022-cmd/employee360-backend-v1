@@ -25,11 +25,6 @@ def check_reviewer_permission(user: User):
             detail="You do not have permission to manage leave requests"
         )
 
-    if role == "teamlead" and not getattr(user, "department_id", None): # FIXED HERE
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Your account does not have a department assigned"
-        )
 
 
 def apply_for_leave(db: Session, employee: User, data: LeaveCreate):
@@ -86,7 +81,7 @@ def get_approval_queue(db: Session, current_user: User):
         query = (
             query
             .join(User, LeaveRequest.employee_id == User.id)
-            .filter(User.department_id == current_user.department_id)
+            .filter(User.team_lead_id == current_user.id)
         )
 
     return query.order_by(LeaveRequest.created_at.desc()).all()
@@ -110,8 +105,8 @@ def decide_leave(db: Session, leave_id: int, current_user: User, decision: Leave
 
     if role == "teamlead": # FIXED HERE
         employee = db.query(User).filter(User.id == leave.employee_id).first()
-        if not employee or employee.department_id != current_user.department_id:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You can only decide leave requests from your department")
+        if not employee or employee.team_lead_id != current_user.id:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You can only decide leave requests from your team")
 
     leave.status = decision.status
     leave.decided_by_id = current_user.id

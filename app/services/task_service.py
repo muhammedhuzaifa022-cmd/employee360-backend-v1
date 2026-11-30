@@ -222,14 +222,12 @@ def _require_review(actor: User, task: Task) -> None:
 
 
 def _reviewers(db: Session, task: Task) -> list[int]:
-    """Who hears about "submitted for review": the assigner + the assignee's team leads.
+    """Who hears about "submitted for review": the assigner + the assignee's team lead.
     If nobody is left (e.g. a team lead assigned a task to themselves) -> all admins."""
     assignee = task.assignee
     ids = [task.assigned_by_id] if task.assigned_by_id else []
-    if assignee.role == UserRole.EMPLOYEE and assignee.department_id is not None:
-        ids += db.scalars(select(User.id).where(User.role == UserRole.TEAMLEAD,
-                                                User.department_id == assignee.department_id,
-                                                User.is_active.is_(True))).all()
+    if assignee.role == UserRole.EMPLOYEE and assignee.team_lead_id is not None:
+        ids.append(assignee.team_lead_id)  # their own team lead (the hierarchy)
     ids = [i for i in ids if i != assignee.id]
     active = set(db.scalars(select(User.id).where(User.id.in_(ids), User.is_active.is_(True))))
     ids = [i for i in ids if i in active]

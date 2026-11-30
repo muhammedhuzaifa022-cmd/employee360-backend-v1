@@ -63,15 +63,14 @@ def notify(
 def approvers_for(db: Session, requester: User) -> list[User]:
     """
     Who should hear about this person's requests (leave, etc.)?
-      employee  -> team leads of their department + all admins
+      employee  -> their own team lead + all admins
       team lead -> all admins
       admin     -> the OTHER admins
     Same rule as "who can decide their leave" (Module 3 permissions).
     """
     cond = (User.role == UserRole.ADMIN)
-    if requester.role == UserRole.EMPLOYEE and requester.department_id is not None:
-        cond = cond | ((User.role == UserRole.TEAMLEAD) &
-                       (User.department_id == requester.department_id))
+    if requester.role == UserRole.EMPLOYEE and requester.team_lead_id is not None:
+        cond = cond | ((User.role == UserRole.TEAMLEAD) & (User.id == requester.team_lead_id))
     stmt = (select(User).where(cond, User.is_active.is_(True), User.id != requester.id)
             .order_by(User.id))
     return list(db.scalars(stmt))

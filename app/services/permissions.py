@@ -2,7 +2,8 @@
 WHO MAY DO WHAT - the single place for role and department rules.
 
   Admin     : the whole company.
-  Team lead : only their OWN department (and only employees in it).
+  Team lead : only the employees in their OWN TEAM (users.team_lead_id = the lead).
+              Departments do not give a team lead any access.
   Employee  : only themselves.
 
 Every later module (users, tasks, leave, analytics...) uses these functions,
@@ -31,13 +32,23 @@ def same_department(a: User, b: User) -> bool:
     return a.department_id is not None and a.department_id == b.department_id
 
 
+def leads_team_of(lead: User, member: User) -> bool:
+    """`member` is in `lead`'s team (the hierarchy)."""
+    return is_team_lead(lead) and member.team_lead_id == lead.id
+
+
+def in_reach(lead: User, target: User) -> bool:
+    """Who a team lead can see and manage: the people in their team."""
+    return leads_team_of(lead, target)
+
+
 # ---------------- people ----------------
 def can_view_user(actor: User, target: User) -> bool:
     """Profile / Team page / performance of `target`."""
     if actor.id == target.id or is_admin(actor):
         return True
     if is_team_lead(actor):
-        return same_department(actor, target)
+        return in_reach(actor, target)
     return False
 
 
@@ -48,7 +59,7 @@ def can_manage_user(actor: User, target: User) -> bool:
     if is_admin(actor):
         return True
     if is_team_lead(actor):
-        return same_department(actor, target) and target.role == UserRole.EMPLOYEE
+        return in_reach(actor, target) and target.role == UserRole.EMPLOYEE
     return False
 
 
@@ -59,7 +70,7 @@ def can_assign_task_to(actor: User, target: User) -> bool:
     if is_admin(actor):
         return True
     if is_team_lead(actor):
-        return target.id == actor.id or (same_department(actor, target)
+        return target.id == actor.id or (in_reach(actor, target)
                                          and target.role == UserRole.EMPLOYEE)
     return False
 
@@ -84,7 +95,7 @@ def can_view_task(actor: User, task: Task) -> bool:
     """Admin: all. Team lead: tasks whose assignee is in their department. Employee: own."""
     if is_admin(actor) or task.assignee_id == actor.id:
         return True
-    return is_team_lead(actor) and same_department(actor, task.assignee)
+    return is_team_lead(actor) and in_reach(actor, task.assignee)
 
 
 def can_manage_task(actor: User, task: Task) -> bool:
@@ -98,7 +109,7 @@ def can_manage_task(actor: User, task: Task) -> bool:
         return False
     if task.assignee_id == actor.id:
         return True
-    return same_department(actor, task.assignee) and task.assignee.role == UserRole.EMPLOYEE
+    return in_reach(actor, task.assignee) and task.assignee.role == UserRole.EMPLOYEE
 
 
 def can_review_task(actor: User, task: Task) -> bool:
@@ -114,14 +125,14 @@ def is_task_assignee(actor: User, task: Task) -> bool:
 def can_view_project(actor: User, project: Project) -> bool:
     """
     Admin: all. Team lead: projects they manage or belong to, plus projects
-    with any member from their department. Employee: projects they belong to.
+    with any member of their team. Employee: projects they belong to.
     """
     if is_admin(actor) or project.manager_id == actor.id:
         return True
     if any(m.id == actor.id for m in project.members):
         return True
-    if is_team_lead(actor) and actor.department_id is not None:
-        return any(m.department_id == actor.department_id for m in project.members)
+    if is_team_lead(actor):
+        return any(m.team_lead_id == actor.id for m in project.members)
     return False
 
 
@@ -141,13 +152,13 @@ def can_be_project_manager(target: User) -> bool:
 def can_change_project_member(actor: User, target: User) -> bool:
     """
     Members are employees (same as the frontend form).
-    Admin: any employee. Team lead: employees of their own department only.
+    Admin: any employee. Team lead: employees of their own team only.
     """
     if target.role != UserRole.EMPLOYEE:
         return False
     if is_admin(actor):
         return True
-    return is_team_lead(actor) and same_department(actor, target)
+    return is_team_lead(actor) and in_reach(actor, target)
 
 
 # ---------------- database filters ----------------
@@ -156,9 +167,7 @@ def visible_users_condition(actor: User) -> ColumnElement[bool]:
     if is_admin(actor):
         return true()
     if is_team_lead(actor):
-        if actor.department_id is None:
-            return User.id == actor.id
-        return User.department_id == actor.department_id
+        return (User.id == actor.id) | (User.team_lead_id == actor.id)
     return User.id == actor.id
 
 
@@ -166,8 +175,8 @@ def managed_users_condition(actor: User) -> ColumnElement[bool]:
     """WHERE-clause: users whose work/leave `actor` manages."""
     if is_admin(actor):
         return User.id != actor.id
-    if is_team_lead(actor) and actor.department_id is not None:
-        return (User.department_id == actor.department_id) & (User.role == UserRole.EMPLOYEE)
+    if is_team_lead(actor):
+        return (User.team_lead_id == actor.id) & (User.role == UserRole.EMPLOYEE)
     return false()
 
 
@@ -179,10 +188,10 @@ def visible_projects_condition(actor: User) -> ColumnElement[bool]:
     is_member = exists(select(1).select_from(pm).where(
         pm.c.project_id == Project.id, pm.c.user_id == actor.id))
     cond = (Project.manager_id == actor.id) | is_member
-    if is_team_lead(actor) and actor.department_id is not None:
-        dept_member = exists(select(1).select_from(pm.join(User, User.id == pm.c.user_id)).where(
-            pm.c.project_id == Project.id, User.department_id == actor.department_id))
-        cond = cond | dept_member
+    if is_team_lead(actor):
+        team_member = exists(select(1).select_from(pm.join(User, User.id == pm.c.user_id)).where(
+            pm.c.project_id == Project.id, User.team_lead_id == actor.id))
+        cond = cond | team_member
     return cond
 
 
@@ -190,7 +199,7 @@ def visible_tasks_condition(actor: User) -> ColumnElement[bool]:
     """WHERE-clause version of can_view_task (for lists)."""
     if is_admin(actor):
         return true()
-    if is_team_lead(actor) and actor.department_id is not None:
-        dept_users = select(User.id).where(User.department_id == actor.department_id)
-        return Task.assignee_id.in_(dept_users) | (Task.assignee_id == actor.id)
+    if is_team_lead(actor):
+        team = select(User.id).where(User.team_lead_id == actor.id)
+        return Task.assignee_id.in_(team) | (Task.assignee_id == actor.id)
     return Task.assignee_id == actor.id

@@ -35,6 +35,11 @@ class User(TimestampMixin, Base):
     department_id: Mapped[int | None] = mapped_column(
         ForeignKey("departments.id", ondelete="RESTRICT"), nullable=True, index=True)
     custom_shift_start: Mapped[time | None] = mapped_column(Time, nullable=True)
+    # "morning" / "afternoon" / "other" (see enums.Shift). NULL = not set yet.
+    shift: Mapped[str | None] = mapped_column(String(20), nullable=True, index=True)
+    # The team lead this employee reports to (the hierarchy). NULL = no team.
+    team_lead_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
 
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True,
                                             server_default=true())
@@ -46,6 +51,7 @@ class User(TimestampMixin, Base):
 
     # ---- relationships ----
     department: Mapped["Department | None"] = relationship(back_populates="users")
+    team_lead: Mapped["User | None"] = relationship(remote_side=[id], foreign_keys=[team_lead_id])
     managed_projects: Mapped[list["Project"]] = relationship(
         back_populates="manager", foreign_keys="Project.manager_id")
     projects: Mapped[list["Project"]] = relationship(
@@ -64,6 +70,9 @@ class User(TimestampMixin, Base):
         CheckConstraint("role = 'admin' OR department_id IS NOT NULL",
                         name="department_required_for_non_admin"),
         Index("ix_users_role_active", "role", "is_active"),
+        CheckConstraint("shift IS NULL OR shift IN ('morning', 'afternoon', 'other')",
+                        name="shift_allowed"),
+        CheckConstraint("team_lead_id IS NULL OR team_lead_id <> id", name="not_own_team_lead"),
     )
 
     def __repr__(self) -> str:

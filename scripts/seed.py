@@ -53,6 +53,9 @@ DESIGNATIONS = {
 JOINED_ON = date(2025, 1, 6)
 
 # key, full name, email, department, role
+# employee -> their team lead (the hierarchy)
+TEAMS = {"mohammed": "rahul", "priya": "rahul", "sana": "neha"}
+
 USERS = [
     ("aisha",    "Aisha Khan",       "aisha@company.com",    "Management",  UserRole.ADMIN),
     ("fatima",   "Fatima Sheikh",    "fatima@company.com",   "Management",  UserRole.ADMIN),
@@ -138,6 +141,12 @@ def seed(db: Session, today: date | None = None) -> SeedReport:
     for key, name, email, dept_name, role in USERS:
         dept = _get_or_create_department(db, dept_name, report)
         users[key] = _get_or_create_user(db, name, email, dept, role, report, hashes)
+
+    # ---- teams: employees report to the team lead of their department ----
+    for key, lead_key in TEAMS.items():
+        if users[key].team_lead_id is None:
+            users[key].team_lead_id = users[lead_key].id
+    db.flush()
 
     # ---- demo project, tasks, leave, notifications (first time only) ----
     if db.scalar(select(Project).where(Project.name == PROJECT_NAME)) is not None:

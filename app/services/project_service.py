@@ -105,7 +105,7 @@ def form_options(db: Session, actor: User) -> dict:
     else:
         managers = [actor]
         members = db.scalars(base.where(User.role == UserRole.EMPLOYEE,
-                                        User.department_id == actor.department_id)
+                                        User.team_lead_id == actor.id)
                              .order_by(*order)).all()
     return {"managers": list(managers), "members": list(members)}
 
@@ -251,10 +251,10 @@ def remove_member(db: Session, actor: User, project_id: int, user_id: int) -> Pr
 
 
 def _check_removable(actor: User, member: User) -> None:
-    # A team lead may only remove people from their own department
-    # (an admin may have added someone from another department).
-    if not P.is_admin(actor) and not P.same_department(actor, member):
-        raise ForbiddenError(f"{member.full_name} is not in your department; ask an admin",
+    # A team lead may only remove people from their own team
+    # (an admin may have added someone from another team).
+    if not P.is_admin(actor) and not P.leads_team_of(actor, member):
+        raise ForbiddenError(f"{member.full_name} is not in your team; ask an admin",
                              code="MEMBER_NOT_ALLOWED")
 
 

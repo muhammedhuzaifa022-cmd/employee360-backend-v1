@@ -128,7 +128,12 @@ def test_admin_adds_employee_with_generated_password(api, as_):
     assert temp and len(temp) == 12
     # "They can sign in immediately"
     assert login(api, "maya@company.com", temp).status_code == 200
-    # Rahul (Engineering lead) now sees her
+    # Rahul (Engineering lead) does not see her until she is placed in his team
+    assert "Maya Patel" not in names(api.get(f"{API}/users", headers=as_("rahul")))
+    rahul_id = api.get(f"{API}/auth/me", headers=as_("rahul")).json()["id"]
+    r = api.patch(f"{API}/teams/people/{body['user']['id']}", headers=as_("aisha"),
+                  json={"team_lead_id": rahul_id})
+    assert r.status_code == 200, r.text
     assert "Maya Patel" in names(api.get(f"{API}/users", headers=as_("rahul")))
 
 

@@ -83,7 +83,10 @@ def update_user(
     update_data = user_in.model_dump(exclude_unset=True)
     for field, value in update_data.items():
         setattr(user, field, value)
-        
+    # Only employees sit inside a team
+    if user.role != UserRole.EMPLOYEE:
+        user.team_lead_id = None
+
     db.commit()
     db.refresh(user)
     

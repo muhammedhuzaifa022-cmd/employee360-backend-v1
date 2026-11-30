@@ -64,7 +64,7 @@ def _get_authorized_employee(
     Employees can access their own attendance.
 
     Admin/HR can access any employee.
-    TeamLead can access employees in their own department.
+    TeamLead can access employees in their own team.
     """
 
     target_id = employee_id or current_user.id
@@ -90,16 +90,13 @@ def _get_authorized_employee(
                 detail="You can only access your own attendance.",
             )
 
-        # TeamLead can access only their department.
+        # TeamLead can access only their own team.
         if _get_role(current_user) == "teamlead":
 
-            if (
-                current_user.department_id is None
-                or employee.department_id != current_user.department_id
-            ):
+            if employee.team_lead_id != current_user.id:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
-                    detail="You can only manage employees in your department.",
+                    detail="You can only manage employees in your team.",
                 )
 
     return employee
@@ -281,27 +278,15 @@ def get_team_attendance(
         .join(User, Attendance.employee_id == User.id)
     )
 
-    # TeamLead can only view their own department.
+    # TeamLead can only view their own team.
     if role == "teamlead":
 
-        if current_user.department_id is None:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Your account is not assigned to a department.",
-            )
-
-        if (
-            department_id is not None
-            and department_id != current_user.department_id
-        ):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="You cannot access another department.",
-            )
-
         query = query.filter(
-            User.department_id == current_user.department_id
+            User.team_lead_id == current_user.id
         )
+
+        if department_id is not None:
+            query = query.filter(User.department_id == department_id)
 
     # Admin and HR can optionally filter by department.
     elif department_id is not None:
