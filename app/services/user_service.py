@@ -8,6 +8,8 @@ Employee (user) rules.
 Things people may NOT see are answered with 404 (not 403), so nobody can
 discover other departments' users by guessing IDs.
 """
+from datetime import time
+
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -158,6 +160,8 @@ def update_user(db: Session, actor: User, user_id: int, body: UserUpdate) -> Use
         user.designation = changes["designation"]
     if changes.get("joined_on"):
         user.joined_on = changes["joined_on"]
+    if "custom_shift_start" in changes:
+        user.custom_shift_start = _parse_shift_start(changes["custom_shift_start"])
 
     if "department_id" in changes or "department" in changes:
         dept = department_service.resolve(db, department_id=changes.get("department_id"),
@@ -175,6 +179,10 @@ def update_user(db: Session, actor: User, user_id: int, body: UserUpdate) -> Use
             user.designation = DEFAULT_DESIGNATION[new_role]
         user.role = new_role
 
+    # Only employees sit inside a team
+    if user.role != UserRole.EMPLOYEE:
+        user.team_lead_id = None
+
     # Final check on the result: team leads and employees always need a department
     if user.role != UserRole.ADMIN and user.department_id is None:
         db.rollback()
@@ -185,6 +193,17 @@ def update_user(db: Session, actor: User, user_id: int, body: UserUpdate) -> Use
     db.commit()
     db.refresh(user, attribute_names=["department"])
     return user
+
+
+def _parse_shift_start(value: str | None):
+    """'09:00' or '09:00:00' -> time; empty -> None."""
+    if not value:
+        return None
+    try:
+        return time.fromisoformat(value.strip())
+    except ValueError:
+        raise BadRequestError("Shift start must look like 09:00", code="INVALID_SHIFT_START",
+                              fields={"custom_shift_start": "Use HH:MM"}) from None
 
 
 ROLE_LABEL = {UserRole.ADMIN: "Admin", UserRole.TEAMLEAD: "Team Lead", UserRole.EMPLOYEE: "Employee"}

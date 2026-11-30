@@ -113,3 +113,39 @@ def test_placement_sets_shift_and_notifies(api, as_, org, db):
     # becoming a team lead takes you out of a team
     r = api.patch(f"{API}/users/{late.id}", json={"role": "teamlead"}, headers=as_("waheed@t.com"))
     assert r.status_code == 200 and r.json()["team_lead_id"] is None
+
+
+def test_admin_edits_email_name_department_shift(api, as_, org, db):
+    lead1, boss = org["lead1"], org["boss"]
+    h = as_("waheed@t.com")
+    r = api.patch(f"{API}/users/{lead1.id}", headers=h, json={
+        "full_name": "Team Leader 1", "email": "TeamLead1@T.com", "department": "General",
+        "custom_shift_start": "09:00"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert (body["full_name"], body["email"], body["department"]["name"], body["custom_shift_start"]) \
+        == ("Team Leader 1", "teamlead1@t.com", "General", "09:00")
+    assert body["role"] == "teamlead" and body["shift"] == "morning"      # untouched
+    assert login(api, "teamlead1@t.com").status_code == 200              # same password, new email
+    assert login(api, "lead1@t.com").status_code == 401
+
+    # email already used -> 409, nothing changed
+    r = api.patch(f"{API}/users/{lead1.id}", headers=h, json={"email": "lead2@t.com"})
+    assert r.status_code == 409
+    # an admin may change their OWN email, but not their own role
+    r = api.patch(f"{API}/users/{boss.id}", headers=h, json={"email": "director@t.com"})
+    assert r.status_code == 200 and r.json()["role"] == "admin"
+    r = api.patch(f"{API}/users/{boss.id}", headers=h, json={"role": "employee"})
+    assert r.json()["code"] == "CANNOT_CHANGE_OWN_ROLE"
+    # bad shift time
+    r = api.patch(f"{API}/users/{lead1.id}", headers=h, json={"custom_shift_start": "nine"})
+    assert r.status_code == 400
+
+
+def test_admin_resets_password_of_team_lead(api, as_, org):
+    lead = org["lead2"]
+    r = api.post(f"{API}/users/{lead.id}/reset-password", headers=as_("waheed@t.com"),
+                 json={"new_password": "NewPass123"})
+    assert r.status_code == 200 and r.json()["temporary_password"] is None
+    assert login(api, "lead2@t.com", "NewPass123").status_code == 200
+    assert login(api, "lead2@t.com").status_code == 401

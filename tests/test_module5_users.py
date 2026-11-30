@@ -186,8 +186,9 @@ def test_move_user_to_other_department(api, as_, company):
     r = api.patch(f"{API}/users/{company['sana']}", headers=as_("aisha"),
                   json={"department": "Engineering"})
     assert r.json()["department"]["name"] == "Engineering"
-    assert "Sana Ali" in names(api.get(f"{API}/users", headers=as_("rahul")))
-    assert "Sana Ali" not in names(api.get(f"{API}/users", headers=as_("neha")))
+    # Access follows the TEAM, not the department: she stays in Neha's team
+    assert "Sana Ali" not in names(api.get(f"{API}/users", headers=as_("rahul")))
+    assert "Sana Ali" in names(api.get(f"{API}/users", headers=as_("neha")))
 
 
 def test_edit_rules(api, as_, company):

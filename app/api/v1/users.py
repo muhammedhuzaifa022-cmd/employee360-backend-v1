@@ -3,7 +3,7 @@ Employees (users) endpoints - the Team page and admin tools.
 """
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, status, Query  # <--- Added Query
+from fastapi import APIRouter, Query, status
 
 from app.api.deps import AdminUser, CurrentUser, DbSession
 from app.models.enums import UserRole
@@ -62,34 +62,11 @@ def create_user(body: UserCreate, admin: AdminUser, db: DbSession):
     return UserCreatedResponse(user=out, temporary_password=temp)
 
 
-@router.patch("/{user_id}", response_model=UserOut)
-def update_user(
-    user_id: int,
-    user_in: UserUpdate,
-    admin: AdminUser,   # <--- Uses the custom Admin dependency
-    db: DbSession       # <--- Uses the custom DB dependency
-):
-    # AdminUser dependency already handles the 403 Forbidden check for non-admins
-
-    # Prevent changing own role
-    if user_id == admin.id and user_in.role and user_in.role != admin.role:
-        raise HTTPException(status_code=400, detail="You cannot change your own role")
-
-    user = db.query(user_service.User).filter(user_service.User.id == user_id).first()
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-
-    # Apply the updates
-    update_data = user_in.model_dump(exclude_unset=True)
-    for field, value in update_data.items():
-        setattr(user, field, value)
-    # Only employees sit inside a team
-    if user.role != UserRole.EMPLOYEE:
-        user.team_lead_id = None
-
-    db.commit()
-    db.refresh(user)
-    
+@router.patch("/{user_id}", response_model=UserOut, summary="Edit employee (admin)")
+def update_user(user_id: int, user_in: UserUpdate, admin: AdminUser, db: DbSession):
+    """Name, email, role, department, job title, join date, shift start.
+    Email must be free; nobody can change their own role; department by id or name."""
+    user = user_service.update_user(db, admin, user_id, user_in)
     out = UserOut.model_validate(user)
     out.stats = user_service.stats_for(db, [user.id])[user.id]
     return out
