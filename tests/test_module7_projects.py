@@ -217,6 +217,8 @@ def test_admin_changes_manager(api, as_, website, people):
 # ---------------- members ----------------
 def test_add_and_remove_members(api, as_, db, website, people):
     omar = F.user(db, "omar@company.com", UserRole.EMPLOYEE, "Engineering", name="Omar Farooq")
+    omar.team_lead_id = people["rahul"].id   # in Rahul's team
+    db.flush()
     h = as_("rahul")
     r = api.post(f"{P}/{website.id}/members", headers=h, json={"member_ids": [omar.id, people["priya"].id]})
     assert r.status_code == 200

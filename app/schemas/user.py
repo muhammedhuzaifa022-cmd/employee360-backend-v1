@@ -4,7 +4,7 @@ from datetime import date, datetime, time  # <-- IMPORTED time HERE
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from app.core.security import validate_password_strength
-from app.models.enums import UserRole
+from app.models.enums import Shift, UserRole
 from app.utils.text import clean_spaces
 
 
@@ -55,6 +55,8 @@ class UserMe(BaseModel):
     role: UserRole
     designation: str
     custom_shift_start: str | None = None
+    shift: Shift | None = None
+    team_lead_id: int | None = None
     department: DepartmentOut | None
     is_active: bool
     joined_on: date
