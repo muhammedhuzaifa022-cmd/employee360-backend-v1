@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "api-local-test",
+      "runtimeExecutable": "powershell",
+      "runtimeArgs": ["-NoProfile", "-Command", "$env:DATABASE_URL='postgresql+psycopg://e360@127.0.0.1:55432/e360_dev'; .venv\\Scripts\\uvicorn.exe app.main:app --port 8765"],
+      "port": 8765
+    }
+  ]
+}
