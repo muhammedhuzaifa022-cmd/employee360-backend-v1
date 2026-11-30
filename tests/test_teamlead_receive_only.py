@@ -35,3 +35,11 @@ def test_team_lead_sees_but_cannot_manage_tasks():
     assert not P.can_manage_task(LEAD, LEAD_TASK)
     assert not P.can_manage_task(LEAD, EMP_TASK)
     assert P.can_manage_task(ADMIN, LEAD_TASK)
+
+
+def test_only_the_director_approves():
+    assert P.can_review_task(ADMIN, LEAD_TASK)
+    assert P.can_review_task(ADMIN, EMP_TASK)
+    assert not P.can_review_task(LEAD, LEAD_TASK)    # not their own task
+    assert not P.can_review_task(LEAD, EMP_TASK)     # not their team's task either
+    assert not P.can_review_task(ADMIN, N(assignee_id=ADMIN.id, assignee=ADMIN))

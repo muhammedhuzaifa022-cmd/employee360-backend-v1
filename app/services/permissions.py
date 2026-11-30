@@ -105,8 +105,8 @@ def can_manage_task(actor: User, task: Task) -> bool:
 
 
 def can_review_task(actor: User, task: Task) -> bool:
-    """Approve / request changes. Never your own task (same rule as leave)."""
-    return can_manage_user(actor, task.assignee)
+    """Approve / request changes: only the director (admin), never on their own task."""
+    return is_admin(actor) and task.assignee_id != actor.id
 
 
 def is_task_assignee(actor: User, task: Task) -> bool:

@@ -214,7 +214,7 @@ def _require_review(actor: User, task: Task) -> None:
     if P.is_task_assignee(actor, task):
         raise ForbiddenError("You cannot review your own task", code="CANNOT_REVIEW_OWN_TASK")
     if not P.can_review_task(actor, task):
-        raise ForbiddenError("Only an admin or this employee's team lead can review it",
+        raise ForbiddenError("Only the director can approve or request changes",
                              code="CANNOT_REVIEW")
     if task.status != TaskStatus.SUBMITTED:
         raise ConflictError("This task is not waiting for review", code="TASK_NOT_IN_REVIEW")

@@ -2235,6 +2235,9 @@ const vis = () => canAssign() ? S.tasks : S.tasks.filter(t => t.emp === S.me);
 /* ============ DERIVED ============ */
 const od = t => t.status !== 'Completed' && t.due < today;
 const stClass = s => ({'Completed': 'ok', 'In Progress': 'warn', 'Delayed': 'bad', 'On Hold': 'mute', 'Submitted for Review': 'blue', 'Not Started': 'mute'}[s] || 'mute');
+/* Statuses the assignee picks. "Done" sends the task to the director for approval. */
+const ASSIGNEE_ST = ['Not Started', 'In Progress', 'On Hold', 'Delayed'];
+const stLabel = s => s === 'Submitted for Review' ? 'Done · waiting for approval' : s;
 const leaveClass = s => ({Approved: 'ok', Rejected: 'bad', Pending: 'warn'}[s] || 'mute');
 function dueMeta(t) {
 if (t.status === 'Completed') return {txt: 'Done ' + fmtD(t.done || t.due), cls: ''};
@@ -2599,10 +2602,10 @@ ${t.desc ? `<div class="desc">${esc(t.desc)}</div>` : ''}
 </div>
 </div>
 <div class="right">
-<span class="tag ${stClass(t.status)}">${t.status}</span>
+<span class="tag ${stClass(t.status)}">${stLabel(t.status)}</span>
 <span class="due ${dm.cls}">${dm.txt}</span>
 </div>
-${quick ? `<select class="mini" onclick="event.stopPropagation()" onchange="quickStatus('${t.id}', this.value)" title="Update status">${['Not Started', 'In Progress', 'On Hold', 'Delayed'].map(s => `<option ${t.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select>` : ''}
+${quick ? `<select class="mini" onclick="event.stopPropagation()" onchange="quickStatus('${t.id}', this.value)" title="Update status">${[...ASSIGNEE_ST, 'Done'].map(s => `<option ${t.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select>` : ''}
 </div>
 `;
 }
@@ -3926,13 +3929,13 @@ if (!t) return;
 const m = canManage(), mine = t.emp === S.me, dm = dueMeta(t);
 let actions = '';
 if (mine && !['Completed', 'Submitted for Review'].includes(t.status)) {
-actions += `<select id="ns" class="mini-sel">${['Not Started', 'In Progress', 'On Hold', 'Delayed'].map(s => `<option ${t.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select><button class="btn sm" onclick="setS('${id}')">Update status</button><button class="btn ok sm" onclick="submitT('${id}')">${icon('check')} Submit for review</button>`;
+actions += `<select id="ns" class="mini-sel">${[...ASSIGNEE_ST, 'Done'].map(s => `<option ${t.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select><button class="btn sm" onclick="setS('${id}')">Update status</button><button class="btn ok sm" onclick="submitT('${id}')">${icon('check')} Submit for review</button>`;
 }
-if (m && t.status === 'Submitted for Review') actions += `<button class="btn ok sm" onclick="approveFlow('${id}')">${icon('check')} Approve</button><button class="btn bad sm" onclick="rejectFlow('${id}')">Request changes</button>`;
+if (canAssign() && !mine && t.status === 'Submitted for Review') actions += `<button class="btn ok sm" onclick="approveFlow('${id}')">${icon('check')} Approve</button><button class="btn bad sm" onclick="rejectFlow('${id}')">Request changes</button>`;
 if (canAssign()) actions += `<button class="btn ghost sm" onclick="deadlineFlow('${id}')">${icon('clock')} Change deadline</button><button class="btn ghost sm" onclick="delT('${id}')">Delete</button>`;
 const body = `
 <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:12px">
-<span class="tag ${stClass(t.status)}">${t.status}</span>
+<span class="tag ${stClass(t.status)}">${stLabel(t.status)}</span>
 <span class="tag ${t.prio}">${t.prio} priority</span>
 <span class="tag ${dm.cls === 'over' ? 'bad' : dm.cls === 'today' ? 'warn' : 'mute'}">${dm.txt}</span>
 </div>
@@ -3971,6 +3974,7 @@ box.innerHTML = `<p style="font-size:12.5px;color:var(--bad);margin:0">${esc(err
 /* ============ TASK MUTATIONS ============ */
 async function setS(id) {
 const v = $('#ns').value;
+if (v === 'Done') return submitT(id);
 const token = localStorage.getItem('access_token');
 try {
 const res = await fetch(`https://employee360-backend-v1.onrender.com/api/v1/tasks/${id}/status`, {
@@ -4007,7 +4011,7 @@ const err = await res.json();
 throw new Error(err.detail || "Failed to submit task");
 }
 closeM();
-toast('Submitted for review!');
+toast('Marked as done. Sent to the director for approval.');
 await fetchRealData(); // Reload from DB
 } catch (err) {
 alert("Error submitting task: " + err.message);
@@ -4016,6 +4020,7 @@ alert("Error submitting task: " + err.message);
 async function quickStatus(id, val) {
 const t = T(id);
 if (t.status === val) return;
+if (val === 'Done') return submitT(id);
 const token = localStorage.getItem('access_token');
 try {
 const res = await fetch(`https://employee360-backend-v1.onrender.com/api/v1/tasks/${id}/status`, {
