@@ -29,7 +29,7 @@ def test_seed_creates_the_demo_company(db):
     assert count(db, Project) == 1
     assert count(db, Task) == 6
     assert count(db, LeaveRequest) == 2
-    assert count(db, Notification) == 7
+    assert count(db, Notification) == 8
     assert count(db, TaskHistory) >= 6
 
     roles = {u.email: u.role for u in db.scalars(select(User))}
@@ -59,15 +59,15 @@ def test_every_demo_record_respects_the_permission_rules(db):
     for task in db.scalars(select(Task)):
         assert P.can_assign_task_to(task.assigned_by, task.assignee), task.title
     for leave in db.scalars(select(LeaveRequest).where(LeaveRequest.decided_by_id.is_not(None))):
-        assert P.can_decide_leave(leave.decided_by, leave.employee)
+        assert P.can_decide_leave(db.get(User, leave.decided_by_id), db.get(User, leave.employee_id))
 
 
 def test_leave_and_notifications(db):
     seed(db, today=TODAY)
     pending = db.scalar(select(LeaveRequest).where(LeaveRequest.status == LeaveStatus.PENDING))
-    assert pending.employee.full_name == "Mohammed Huzaifa" and pending.days == 3
+    assert db.get(User, pending.employee_id).full_name == "Mohammed Huzaifa" and pending.days == 3
     approved = db.scalar(select(LeaveRequest).where(LeaveRequest.status == LeaveStatus.APPROVED))
-    assert approved.decided_by.full_name == "Rahul Verma"
+    assert db.get(User, approved.decided_by_id).full_name == "Rahul Verma"
 
     # The pending leave notified Rahul (Engineering lead) and both admins - NOT Neha (Design)
     leave_notes = db.scalars(select(Notification).where(Notification.category == "leave_requested"))

@@ -21,7 +21,7 @@ app = FastAPI(
 if settings.CORS_ORIGINS:
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=settings.CORS_ORIGINS,   # only these websites may call the API from a browser
         allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],

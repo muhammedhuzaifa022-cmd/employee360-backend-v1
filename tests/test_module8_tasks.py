@@ -1,4 +1,8 @@
-"""Module 8 tests: tasks - visibility, lifecycle, review, deadlines, comments, history."""
+"""Module 8 tests: tasks - visibility, lifecycle, review, deadlines, comments, history.
+
+Rules: only the director (admin, shown as "Director") creates, edits, deletes and approves
+tasks. Team leads receive tasks and can follow their team's tasks. A description is required.
+"""
 from datetime import timedelta
 
 import pytest
@@ -76,7 +80,8 @@ def test_task_shape_and_sorting(api, as_):
     db_schema = next(t for t in items if t["title"] == "Database schema")
     assert db_schema["is_overdue"] is True and db_schema["days_left"] == -2
     assert db_schema["assignee"]["full_name"] == "Priya Nair"
-    assert db_schema["assigned_by"]["full_name"] == "Rahul Verma"
+    assert db_schema["assigned_by"]["full_name"] == "Aisha Khan"
+    assert db_schema["assigned_by"]["display_name"] == "Director"
     assert db_schema["project"]["name"] == "Company Website"
     done = next(t for t in items if t["title"] == "Website UI")
     assert done["completed_on"] and done["rating"] == 85 and done["days_left"] is None
@@ -114,22 +119,23 @@ def test_permission_flags(api, as_, task):
                                              "can_comment": True}
     assert perms("mohammed", "Website UI")["can_submit"] is False          # completed
     assert perms("sana", "Design system")["can_update_status"] is False    # in review
-    assert perms("neha", "Design system")["can_review"] is True
+    assert perms("neha", "Design system")["can_review"] is False   # only the director reviews
     assert perms("aisha", "Design system")["can_review"] is True
-    assert perms("rahul", "API work")["can_manage"] is True
-    assert perms("rahul", "API work")["can_review"] is False               # not in review
+    assert perms("rahul", "API work")["can_manage"] is False       # team leads receive tasks
+    assert perms("aisha", "API work")["can_manage"] is True
+    assert perms("aisha", "API work")["can_review"] is False       # not in review
 
 
 # ================================================================ create
 def new_task(**extra):
-    body = {"title": "Write docs", "start_date": str(TODAY),
+    body = {"title": "Write docs", "description": "Write the user guide", "start_date": str(TODAY),
             "due_date": str(TODAY + timedelta(days=2)), "estimated_hours": 6}
     body.update(extra)
     return body
 
 
 def test_create_one_task_per_person(api, as_, db, people):
-    r = api.post(T, headers=as_("rahul"),
+    r = api.post(T, headers=as_("aisha"),
                  json=new_task(assignee_ids=[people["mohammed"].id, people["priya"].id]))
     assert r.status_code == 201, r.text
     body = r.json()
@@ -137,30 +143,42 @@ def test_create_one_task_per_person(api, as_, db, people):
     assert {t["assignee"]["full_name"] for t in body["tasks"]} == {"Mohammed Huzaifa", "Priya Nair"}
     t = body["tasks"][0]
     assert t["status"] == "Not Started" and t["priority"] == "Medium" and t["project"] is None
-    assert t["assigned_by"]["full_name"] == "Rahul Verma"
+    assert t["assigned_by"]["full_name"] == "Aisha Khan"
+    assert t["description"] == "Write the user guide"
     n = notes_for(db, people["priya"], "task_assigned")[-1]
     assert n.message == 'New task assigned: "Write docs"' and n.entity_type == "task"
     hist = db.scalars(select(TaskHistory).where(TaskHistory.task_id == t["id"])).all()
-    assert [h.message for h in hist] == ["Created by Rahul Verma"]
+    assert [h.message for h in hist] == ["Created by Director"]
 
 
 def test_create_defaults_and_project(api, as_, db, people):
     pid = db.scalar(select(Project.id))
-    r = api.post(T, headers=as_("rahul"), json={"title": "Quick fix", "project_id": pid,
+    r = api.post(T, headers=as_("aisha"), json={"title": "Quick fix", "project_id": pid,
+                                                "description": "Fix the footer link",
                                                 "assignee_ids": [people["rahul"].id]})
-    assert r.status_code == 201
+    assert r.status_code == 201, r.text
     t = r.json()["tasks"][0]
     assert t["start_date"] == t["due_date"] == str(TODAY) and t["estimated_hours"] == 4
     assert t["project"]["name"] == "Company Website"
-    # Rahul assigned it to himself -> no notification to himself
-    assert notes_for(db, people["rahul"], "task_assigned") == []
+    # the team lead receives it, and is told
+    assert notes_for(db, people["rahul"], "task_assigned")[-1].message == 'New task assigned: "Quick fix"'
+    # the director (the one who assigned it) is not notified of their own action
+    assert notes_for(db, people["aisha"], "task_assigned") == []
 
 
 def test_create_rules(api, as_, people, db):
-    h = as_("rahul")
-    r = api.post(T, headers=h, json=new_task(assignee_ids=[people["sana"].id]))
-    assert r.status_code == 422 and r.json()["code"] == "USER_NOT_FOUND"   # Sana hidden from Rahul
-    r = api.post(T, headers=as_("aisha"), json=new_task(assignee_ids=[people["fatima"].id]))
+    h = as_("aisha")
+    r = api.post(T, headers=as_("rahul"), json=new_task(assignee_ids=[people["mohammed"].id]))
+    assert r.status_code == 403 and r.json()["code"] == "ROLE_NOT_ALLOWED"  # team leads don't assign
+    r = api.post(T, headers=h, json=new_task(assignee_ids=[999999]))
+    assert r.status_code == 422 and r.json()["code"] == "USER_NOT_FOUND"
+    for missing in ({"description": ""}, {"description": "   "}):
+        r = api.post(T, headers=h, json=new_task(assignee_ids=[people["mohammed"].id], **missing))
+        assert r.status_code == 422 and "description" in r.json()["fields"]
+    body = new_task(assignee_ids=[people["mohammed"].id])
+    del body["description"]
+    assert api.post(T, headers=h, json=body).status_code == 422
+    r = api.post(T, headers=h, json=new_task(assignee_ids=[people["fatima"].id]))
     assert r.status_code == 403 and r.json()["code"] == "CANNOT_ASSIGN"
     people["priya"].is_active = False
     db.flush()
@@ -221,12 +239,12 @@ def test_submit_notifies_assigner_and_department_leads(api, as_, task, db, peopl
     assert api.post(f"{T}/{task('Backend')}/submit", headers=as_("rahul")).status_code == 403
 
 
-def test_team_lead_own_task_review_goes_to_admins(api, as_, db, people):
-    tid = api.post(T, headers=as_("rahul"), json=new_task(assignee_ids=[people["rahul"].id])).json()["tasks"][0]["id"]
-    api.post(f"{T}/{tid}/submit", headers=as_("rahul"))
-    assert notes_for(db, people["aisha"], "task_submitted")
-    assert notes_for(db, people["fatima"], "task_submitted")
-    # Rahul can't approve his own task, an admin can
+def test_team_lead_task_is_reviewed_by_the_director(api, as_, db, people):
+    tid = api.post(T, headers=as_("aisha"), json=new_task(assignee_ids=[people["rahul"].id])).json()["tasks"][0]["id"]
+    assert api.post(f"{T}/{tid}/submit", headers=as_("rahul")).status_code == 200
+    assert notes_for(db, people["aisha"], "task_submitted")[-1].message == \
+        'Rahul Verma submitted "Write docs" for review'
+    # Rahul can't approve his own task, the director can
     r = api.post(f"{T}/{tid}/approve", headers=as_("rahul"), json={"rating": 100})
     assert r.status_code == 403 and r.json()["code"] == "CANNOT_REVIEW_OWN_TASK"
     assert api.post(f"{T}/{tid}/approve", headers=as_("aisha"), json={}).json()["status"] == "Completed"
@@ -234,12 +252,12 @@ def test_team_lead_own_task_review_goes_to_admins(api, as_, db, people):
 
 # ================================================================ review
 def test_approve(api, as_, task, db, people):
-    r = api.post(f"{T}/{task('Design system')}/approve", headers=as_("neha"), json={"rating": 92})
+    r = api.post(f"{T}/{task('Design system')}/approve", headers=as_("aisha"), json={"rating": 92})
     assert r.status_code == 200
     body = r.json()
     assert body["status"] == "Completed" and body["rating"] == 92
     assert body["completed_on"] == str(TODAY) and body["is_overdue"] is False
-    assert body["history"][0]["message"] == "Approved by Neha Kapoor (rating 92)"
+    assert body["history"][0]["message"] == "Approved by Director (rating 92)"
     n = notes_for(db, people["sana"], "task_approved")[-1]
     assert n.message == 'Your task "Design system" was approved (rating 92)'
 
@@ -249,26 +267,30 @@ def test_approve_default_rating_and_rules(api, as_, task):
     r = api.post(f"{T}/{tid}/approve", headers=as_("sana"), json={"rating": 100})
     assert r.status_code == 403 and r.json()["code"] == "CANNOT_REVIEW_OWN_TASK"
     assert api.post(f"{T}/{tid}/approve", headers=as_("rahul"), json={}).status_code == 404
-    assert api.post(f"{T}/{tid}/approve", headers=as_("neha"), json={"rating": 101}).status_code == 422
-    assert api.post(f"{T}/{tid}/approve", headers=as_("neha"), json={}).json()["rating"] == 85
-    r = api.post(f"{T}/{tid}/approve", headers=as_("neha"), json={})
+    r = api.post(f"{T}/{tid}/approve", headers=as_("neha"), json={})       # Sana's lead: sees it, can't approve
+    assert r.status_code == 403 and r.json()["code"] == "CANNOT_REVIEW"
+    assert api.post(f"{T}/{tid}/approve", headers=as_("aisha"), json={"rating": 101}).status_code == 422
+    assert api.post(f"{T}/{tid}/approve", headers=as_("aisha"), json={}).json()["rating"] == 85
+    r = api.post(f"{T}/{tid}/approve", headers=as_("aisha"), json={})
     assert r.status_code == 409 and r.json()["code"] == "TASK_NOT_IN_REVIEW"
-    r = api.post(f"{T}/{task('API work')}/approve", headers=as_("rahul"), json={})
+    r = api.post(f"{T}/{task('API work')}/approve", headers=as_("aisha"), json={})
     assert r.status_code == 409
 
 
 def test_request_changes(api, as_, task, db, people):
     tid = task("Design system")
-    r = api.post(f"{T}/{tid}/request-changes", headers=as_("neha"), json={"reason": "  "})
+    r = api.post(f"{T}/{tid}/request-changes", headers=as_("aisha"), json={"reason": "  "})
     assert r.status_code == 422
-    r = api.post(f"{T}/{tid}/request-changes", headers=as_("neha"),
+    r = api.post(f"{T}/{tid}/request-changes", headers=as_("neha"), json={"reason": "Redo it"})
+    assert r.status_code == 403 and r.json()["code"] == "CANNOT_REVIEW"
+    r = api.post(f"{T}/{tid}/request-changes", headers=as_("aisha"),
                  json={"reason": "Use the brand colours"})
     assert r.status_code == 200
     body = r.json()
     assert body["status"] == "In Progress" and body["completed_on"] is None
     assert body["comments"][-1]["body"] == "Changes requested: Use the brand colours"
-    assert body["comments"][-1]["author"]["full_name"] == "Neha Kapoor"
-    assert body["history"][0]["message"] == "Changes requested by Neha Kapoor: Use the brand colours"
+    assert body["comments"][-1]["author"]["full_name"] == "Aisha Khan"
+    assert body["history"][0]["message"] == "Changes requested by Director: Use the brand colours"
     assert notes_for(db, people["sana"], "task_rejected")[-1].message == \
         'Changes requested on "Design system": Use the brand colours'
     # Sana can work on it again and resubmit
@@ -279,21 +301,22 @@ def test_request_changes(api, as_, task, db, people):
 def test_change_deadline(api, as_, task, db, people):
     tid = task("Database schema")
     new_due = TODAY + timedelta(days=5)
-    r = api.put(f"{T}/{tid}/deadline", headers=as_("rahul"), json={"due_date": str(new_due)})
+    r = api.put(f"{T}/{tid}/deadline", headers=as_("aisha"), json={"due_date": str(new_due)})
     assert r.status_code == 200 and r.json()["due_date"] == str(new_due)
     assert r.json()["is_overdue"] is False
     assert r.json()["history"][0]["message"].startswith("Deadline changed from")
     assert notes_for(db, people["priya"], "task_deadline_changed")
-    r = api.put(f"{T}/{tid}/deadline", headers=as_("rahul"), json={"due_date": "2000-01-01"})
+    r = api.put(f"{T}/{tid}/deadline", headers=as_("aisha"), json={"due_date": "2000-01-01"})
     assert r.status_code == 422 and r.json()["code"] == "INVALID_DATES"
-    r = api.put(f"{T}/{tid}/deadline", headers=as_("priya"), json={"due_date": str(new_due)})
-    assert r.status_code == 403 and r.json()["code"] == "CANNOT_MANAGE_TASK"
+    for who in ("priya", "rahul"):         # the assignee and her team lead can't
+        r = api.put(f"{T}/{tid}/deadline", headers=as_(who), json={"due_date": str(new_due)})
+        assert r.status_code == 403 and r.json()["code"] == "CANNOT_MANAGE_TASK"
 
 
 def test_reschedule_keeps_length(api, as_, task, db, people):
     tid = task("Backend")          # start 0, due +3
     new_start = TODAY + timedelta(days=10)
-    r = api.put(f"{T}/{tid}/reschedule", headers=as_("rahul"), json={"start_date": str(new_start)})
+    r = api.put(f"{T}/{tid}/reschedule", headers=as_("aisha"), json={"start_date": str(new_start)})
     assert r.json()["start_date"] == str(new_start)
     assert r.json()["due_date"] == str(new_start + timedelta(days=3))
     n = notes_for(db, people["priya"], "task_rescheduled")[-1]
@@ -302,7 +325,7 @@ def test_reschedule_keeps_length(api, as_, task, db, people):
 
 def test_edit_details_and_reassign(api, as_, task, db, people):
     tid = task("Testing")
-    r = api.patch(f"{T}/{tid}", headers=as_("rahul"),
+    r = api.patch(f"{T}/{tid}", headers=as_("aisha"),
                   json={"title": "Testing (e2e)", "estimated_hours": 8, "priority": "High",
                         "project_id": 0, "assignee_id": people["priya"].id})
     assert r.status_code == 200, r.text
@@ -310,24 +333,26 @@ def test_edit_details_and_reassign(api, as_, task, db, people):
     assert body["title"] == "Testing (e2e)" and body["priority"] == "High" and body["project"] is None
     assert body["assignee"]["full_name"] == "Priya Nair"
     msgs = [h["message"] for h in body["history"]]
-    assert "Edited (title, hours, priority, project) by Rahul Verma" in msgs
-    assert "Reassigned from Mohammed Huzaifa to Priya Nair by Rahul Verma" in msgs
+    assert "Edited (title, hours, priority, project) by Director" in msgs
+    assert "Reassigned from Mohammed Huzaifa to Priya Nair by Director" in msgs
     assert notes_for(db, people["priya"], "task_assigned")[-1].message == 'New task assigned: "Testing (e2e)"'
     # Mohammed can no longer see it
     assert api.get(f"{T}/{tid}", headers=as_("mohammed")).status_code == 404
 
 
 def test_edit_rules(api, as_, task, people):
-    r = api.patch(f"{T}/{task('Testing')}", headers=as_("rahul"), json={"assignee_id": people["sana"].id})
+    h = as_("aisha")
+    r = api.patch(f"{T}/{task('Testing')}", headers=h, json={"assignee_id": 999999})
     assert r.status_code == 422 and r.json()["code"] == "USER_NOT_FOUND"
-    r = api.patch(f"{T}/{task('Website UI')}", headers=as_("rahul"), json={"assignee_id": people["priya"].id})
+    r = api.patch(f"{T}/{task('Website UI')}", headers=h, json={"assignee_id": people["priya"].id})
     assert r.status_code == 409 and r.json()["code"] == "TASK_COMPLETED"
-    assert api.patch(f"{T}/{task('Testing')}", headers=as_("mohammed"), json={"title": "Mine now"}).status_code == 403
+    for who in ("mohammed", "rahul"):      # the assignee and his team lead can't edit
+        r = api.patch(f"{T}/{task('Testing')}", headers=as_(who), json={"title": "Mine now"})
+        assert r.status_code == 403 and r.json()["code"] == "CANNOT_MANAGE_TASK"
     # failed reassign didn't keep other changes
-    r = api.patch(f"{T}/{task('Testing')}", headers=as_("rahul"),
-                  json={"title": "Changed", "assignee_id": people["sana"].id})
+    r = api.patch(f"{T}/{task('Testing')}", headers=h, json={"title": "Changed", "assignee_id": 999999})
     assert r.status_code == 422
-    assert api.get(f"{T}/{task('Testing')}", headers=as_("rahul")).json()["title"] == "Testing"
+    assert api.get(f"{T}/{task('Testing')}", headers=h).json()["title"] == "Testing"
 
 
 def test_delete(api, as_, task, db):
@@ -335,8 +360,9 @@ def test_delete(api, as_, task, db):
     api.post(f"{T}/{tid}/comments", headers=as_("mohammed"), json={"body": "Started"})
     assert api.delete(f"{T}/{tid}", headers=as_("mohammed")).status_code == 403
     assert api.delete(f"{T}/{task('Design system')}", headers=as_("rahul")).status_code == 404
-    assert api.delete(f"{T}/{tid}", headers=as_("rahul")).status_code == 204
-    assert api.get(f"{T}/{tid}", headers=as_("rahul")).status_code == 404
+    assert api.delete(f"{T}/{tid}", headers=as_("rahul")).status_code == 403   # team leads can't delete
+    assert api.delete(f"{T}/{tid}", headers=as_("aisha")).status_code == 204
+    assert api.get(f"{T}/{tid}", headers=as_("aisha")).status_code == 404
     assert db.scalars(select(TaskComment).where(TaskComment.task_id == tid)).all() == []
 
 
@@ -348,12 +374,15 @@ def test_comments(api, as_, task, db, people):
     c = r.json()
     assert c["body"] == "Halfway done" and c["author"]["full_name"] == "Mohammed Huzaifa"
     assert c["can_delete"] is True
-    # Rahul (assigned it) is notified, Mohammed (author) is not
-    assert notes_for(db, people["rahul"], "task_comment")[-1].message == \
-        'Mohammed Huzaifa commented on "API work"'
+    # The director (assigned it) gets his pending update, Mohammed (author) is not notified
+    assert notes_for(db, people["aisha"], "task_comment")[-1].message == \
+        'Mohammed Huzaifa sent a pending update on "API work"'
     assert notes_for(db, people["mohammed"], "task_comment") == []
 
     api.post(f"{T}/{tid}/comments", headers=as_("rahul"), json={"body": "Great"})
+    # a comment from anyone else is a normal comment for the assignee
+    assert notes_for(db, people["mohammed"], "task_comment")[-1].message == \
+        'Rahul Verma commented on "API work"'
     comments = api.get(f"{T}/{tid}/comments", headers=as_("mohammed")).json()
     assert [x["body"] for x in comments] == ["Halfway done", "Great"]
     assert comments[1]["can_delete"] is False
@@ -373,21 +402,21 @@ def test_history_newest_first(api, as_, task):
     tid = task("Website UI")
     hist = api.get(f"{T}/{tid}/history", headers=as_("mohammed")).json()
     assert [h["message"] for h in hist] == [
-        "Approved by Rahul Verma (rating 85)",
+        "Approved by Director (rating 85)",
         "Submitted for review by Mohammed Huzaifa",
-        "Created by Rahul Verma",
+        "Created by Director",
     ]
 
 
 def test_full_lifecycle(api, as_, people, db):
     """Create -> In Progress -> submit -> changes -> submit -> approve, like a real day."""
-    tid = api.post(T, headers=as_("neha"),
+    tid = api.post(T, headers=as_("aisha"),
                    json=new_task(assignee_ids=[people["sana"].id])).json()["tasks"][0]["id"]
     api.patch(f"{T}/{tid}/status", headers=as_("sana"), json={"status": "In Progress"})
     api.post(f"{T}/{tid}/submit", headers=as_("sana"))
-    api.post(f"{T}/{tid}/request-changes", headers=as_("neha"), json={"reason": "Fix typos"})
+    api.post(f"{T}/{tid}/request-changes", headers=as_("aisha"), json={"reason": "Fix typos"})
     api.post(f"{T}/{tid}/submit", headers=as_("sana"))
-    final = api.post(f"{T}/{tid}/approve", headers=as_("neha"), json={"rating": 90}).json()
+    final = api.post(f"{T}/{tid}/approve", headers=as_("aisha"), json={"rating": 90}).json()
     assert final["status"] == "Completed" and final["rating"] == 90
     assert len(final["history"]) == 6
     # Sana's stats on the Team page (Module 5) update automatically
@@ -397,6 +426,6 @@ def test_full_lifecycle(api, as_, people, db):
 
 def test_project_progress_updates(api, as_, task, db):
     pid = db.scalar(select(Project.id))
-    api.post(f"{T}/{task('Design system')}/approve", headers=as_("neha"), json={})
+    api.post(f"{T}/{task('Design system')}/approve", headers=as_("aisha"), json={})
     p = api.get(f"{API}/projects/{pid}", headers=as_("aisha")).json()
     assert p["progress"] == {"total": 6, "done": 2, "overdue": 1, "percent": 33}

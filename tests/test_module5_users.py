@@ -107,8 +107,8 @@ def test_stats_endpoint(api, as_, company):
 
 def test_assignable_users(api, as_):
     get = lambda who: {u["full_name"] for u in api.get(f"{API}/users/assignable", headers=as_(who)).json()}  # noqa: E731
-    assert get("rahul") == {"Rahul Verma", "Mohammed Huzaifa", "Priya Nair"}
-    assert get("neha") == {"Neha Kapoor", "Sana Ali"}
+    assert get("rahul") == set()          # team leads receive tasks, they don't assign
+    assert get("neha") == set()
     assert get("aisha") == {"Rahul Verma", "Neha Kapoor", "Mohammed Huzaifa", "Priya Nair", "Sana Ali"}
     assert get("mohammed") == set()
 

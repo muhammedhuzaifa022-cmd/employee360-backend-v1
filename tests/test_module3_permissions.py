@@ -71,13 +71,13 @@ def test_view_rules(people):
 
 def test_task_assignment_rules(people):
     lead, admin = people["lead_eng"], people["admin"]
-    assert P.can_assign_task_to(lead, people["emp_eng"])
-    assert P.can_assign_task_to(lead, lead)                    # own task
-    assert not P.can_assign_task_to(lead, people["emp_des"])
-    assert not P.can_assign_task_to(lead, people["emp_eng_other"])
-    assert not P.can_assign_task_to(lead, people["inactive_eng"])
+    # Team leads receive tasks; only admins assign them.
+    assert not P.can_assign_task_to(lead, people["emp_eng"])   # not even their own team
+    assert not P.can_assign_task_to(lead, lead)
     assert not P.can_assign_task_to(admin, people["admin2"])   # tasks never go to admins
+    assert not P.can_assign_task_to(admin, people["inactive_eng"])
     assert P.can_assign_task_to(admin, people["lead_des"])
+    assert P.can_assign_task_to(admin, people["emp_eng"])
     assert not P.can_assign_task_to(people["emp_eng"], people["emp_eng"])
 
 

@@ -69,13 +69,14 @@ USERS = [
 PROJECT_NAME = "Company Website"
 
 # title, assignee, assigned by, status, start offset, due offset, hours, priority
+# Only the director (admin) assigns and approves tasks; team leads receive them.
 TASKS = [
-    ("Website UI",      "mohammed", "rahul", TaskStatus.COMPLETED,   -6, -4,  8, Priority.HIGH),
-    ("API work",        "mohammed", "rahul", TaskStatus.IN_PROGRESS, -1,  2, 10, Priority.MEDIUM),
-    ("Database schema", "priya",    "rahul", TaskStatus.DELAYED,     -8, -2, 12, Priority.HIGH),
-    ("Backend",         "priya",    "rahul", TaskStatus.IN_PROGRESS,  0,  3, 16, Priority.MEDIUM),
-    ("Design system",   "sana",     "neha",  TaskStatus.SUBMITTED,   -4,  0, 10, Priority.MEDIUM),
-    ("Testing",         "mohammed", "rahul", TaskStatus.NOT_STARTED,  2,  4,  6, Priority.LOW),
+    ("Website UI",      "mohammed", "aisha", TaskStatus.COMPLETED,   -6, -4,  8, Priority.HIGH),
+    ("API work",        "mohammed", "aisha", TaskStatus.IN_PROGRESS, -1,  2, 10, Priority.MEDIUM),
+    ("Database schema", "priya",    "aisha", TaskStatus.DELAYED,     -8, -2, 12, Priority.HIGH),
+    ("Backend",         "priya",    "aisha", TaskStatus.IN_PROGRESS,  0,  3, 16, Priority.MEDIUM),
+    ("Design system",   "sana",     "aisha", TaskStatus.SUBMITTED,   -4,  0, 10, Priority.MEDIUM),
+    ("Testing",         "mohammed", "aisha", TaskStatus.NOT_STARTED,  2,  4,  6, Priority.LOW),
 ]
 DEFAULT_RATING = 85
 
@@ -176,11 +177,11 @@ def seed(db: Session, today: date | None = None) -> SeedReport:
         db.flush()
         tasks[title] = task
 
-        history = [(assigner, f"Created by {assigner.full_name}", _at(d(min(s, 0) - 1), 9))]
+        history = [(assigner, f"Created by {assigner.display_name}", _at(d(min(s, 0) - 1), 9))]
         if status in (TaskStatus.SUBMITTED, TaskStatus.COMPLETED):
-            history.append((assignee, f"Submitted for review by {assignee.full_name}", _at(d(due - 1), 17)))
+            history.append((assignee, f"Submitted for review by {assignee.display_name}", _at(d(due - 1), 17)))
         if done:
-            history.append((assigner, f"Approved by {assigner.full_name} (rating {DEFAULT_RATING})", _at(d(due), 11)))
+            history.append((assigner, f"Approved by {assigner.display_name} (rating {DEFAULT_RATING})", _at(d(due), 11)))
         if status in (TaskStatus.IN_PROGRESS, TaskStatus.DELAYED):
             history.append((assignee, f"Status changed to {status.value}", _at(d(min(s, 0) - 1), 15)))
         for actor, message, when in history:
@@ -205,6 +206,9 @@ def seed(db: Session, today: date | None = None) -> SeedReport:
          tasks["Testing"].id, _at(d(-1), 9), False),
         (users["mohammed"], 'Your task "Website UI" was approved (rating 85)', "task_approved",
          "task", tasks["Website UI"].id, _at(d(-4), 11), True),
+        # Submitted for review -> the director who assigned it + Sana's team lead
+        (users["aisha"], 'Sana Ali submitted "Design system" for review', "task_submitted", "task",
+         tasks["Design system"].id, _at(d(-1), 17), False),
         (neha, 'Sana Ali submitted "Design system" for review', "task_submitted", "task",
          tasks["Design system"].id, _at(d(-1), 17), False),
         (users["priya"], "Your Sick leave request was approved", "leave_approved", "leave",
