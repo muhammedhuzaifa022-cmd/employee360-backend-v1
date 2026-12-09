@@ -48,11 +48,13 @@ def test_list_my_notifications_newest_first(api, as_):
 
 def test_everyone_sees_only_their_own(api, as_):
     counts = {w: api.get(N, headers=as_(w)).json()["total"] for w in PW}
-    assert counts == {"aisha": 1, "fatima": 1, "rahul": 1, "neha": 1,
+    assert counts == {"aisha": 2, "fatima": 1, "rahul": 1, "neha": 1,
                       "mohammed": 2, "priya": 1, "sana": 0}
-    # even admins can't see other people's Inbox
-    msgs = [n["message"] for n in api.get(N, headers=as_("aisha")).json()["items"]]
-    assert msgs == ["Mohammed Huzaifa requested Annual leave (3 days)"]
+    # even admins can't see other people's Inbox (the director assigned the demo tasks,
+    # so they also hear that Sana's task is waiting for review)
+    msgs = {n["message"] for n in api.get(N, headers=as_("aisha")).json()["items"]}
+    assert msgs == {"Mohammed Huzaifa requested Annual leave (3 days)",
+                    'Sana Ali submitted "Design system" for review'}
 
 
 def test_empty_inbox(api, as_):
@@ -100,7 +102,7 @@ def test_mark_all_as_read_only_affects_me(api, as_):
     r = api.post(f"{N}/read-all", headers=as_("rahul"))
     assert r.json() == {"updated": 1}
     assert api.post(f"{N}/read-all", headers=as_("rahul")).json() == {"updated": 0}
-    assert api.get(f"{N}/unread-count", headers=as_("aisha")).json()["unread_count"] == 1
+    assert api.get(f"{N}/unread-count", headers=as_("aisha")).json()["unread_count"] == 2
 
 
 def test_delete_one_and_clear_read(api, as_):
@@ -171,8 +173,8 @@ def test_role_and_department_change_notify_the_person(api, as_, people):
                   json={"role": "teamlead", "department": "Engineering"})
     assert r.status_code == 200
     msgs = {n["message"]: n for n in api.get(N, headers=as_("sana")).json()["items"]}
-    assert "Your role was changed to Team Lead by Aisha Khan" in msgs
-    assert "You were moved to the Engineering department by Aisha Khan" in msgs
+    assert "Your role was changed to Team Lead by Director" in msgs
+    assert "You were moved to the Engineering department by Director" in msgs
     assert all(n["category"] == "account" for n in msgs.values())
 
 

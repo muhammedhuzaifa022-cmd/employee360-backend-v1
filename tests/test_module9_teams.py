@@ -76,13 +76,18 @@ def test_team_lead_manages_own_team_across_departments(api, as_, org, db):
     assert place(api, as_, e.id, team_lead_id=lead1.id).status_code == 200
 
     assert api.get(f"{API}/users/{e.id}", headers=me).status_code == 200
-    assignable = {u["id"] for u in api.get(f"{API}/users/assignable", headers=me).json()}
-    assert e.id in assignable and org["emps"][1].id not in assignable
-
-    r = api.post(f"{API}/tasks", headers=me, json={
-        "title": "Call 20 customers", "assignee_ids": [e.id],
-        "start_date": "2026-11-27", "due_date": "2026-11-28"})
+    # team leads receive tasks; the boss assigns them
+    assert api.get(f"{API}/users/assignable", headers=me).json() == []
+    task = {"title": "Call 20 customers", "description": "Call and log each customer",
+            "assignee_ids": [e.id], "start_date": "2026-11-27", "due_date": "2026-11-28"}
+    r = api.post(f"{API}/tasks", headers=me, json=task)
+    assert r.status_code == 403 and r.json()["code"] == "ROLE_NOT_ALLOWED"
+    r = api.post(f"{API}/tasks", headers=as_("waheed@t.com"), json=task)
     assert r.status_code == 201, r.text
+    # ...and the lead can follow their team member's task
+    tid = r.json()["tasks"][0]["id"]
+    assert api.get(f"{API}/tasks/{tid}", headers=me).status_code == 200
+    assert api.get(f"{API}/tasks/{tid}", headers=as_("lead2@t.com")).status_code == 404
 
     # the lead sees only their own team in the hierarchy
     h = api.get(TEAMS, headers=me).json()

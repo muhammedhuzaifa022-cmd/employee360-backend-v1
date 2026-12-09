@@ -17,7 +17,7 @@ TODAY = date(2026, 11, 2)
 EXPECTED_TABLES = {
     "alembic_version", "departments", "users", "projects", "project_members",
     "tasks", "task_comments", "task_history", "leave_requests", "notifications",
-    "refresh_tokens", "device_push_tokens",
+    "refresh_tokens", "device_push_tokens", "attendance", "daily_reports", "holidays",
 }
 
 
