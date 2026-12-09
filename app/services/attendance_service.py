@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.attendance import Attendance
+from app.models.holiday import Holiday
 from app.models.user import User
 from app.schemas.attendance import AttendanceCreate, AttendanceSummary
 
@@ -117,6 +118,24 @@ def _validate_date_range(
 # --------------------------------------------------
 # MARK ATTENDANCE
 # --------------------------------------------------
+# Statuses allowed on a weekend or company holiday: the person worked, or it stays off.
+DAY_OFF_STATUSES = {"Present", "Late", "Half-Day", "WFH", "Holiday"}
+
+
+def _day_off_name(db: Session, day: date) -> Optional[str]:
+    """Why ``day`` is off ("Saturday", "Sunday" or the holiday's name), or None on a working day."""
+    if day.weekday() == 5:
+        return "Saturday"
+    if day.weekday() == 6:
+        return "Sunday"
+    holiday = (
+        db.query(Holiday)
+        .filter(Holiday.date == day, Holiday.is_working_override.is_(False))
+        .first()
+    )
+    return holiday.name if holiday else None
+
+
 def mark_attendance(db: Session, current_user: User, attendance_data: AttendanceCreate):
     # NEW RULE: Only HR or Admin can mark attendance
     role = _get_role(current_user)
@@ -139,7 +158,9 @@ def mark_attendance(
     1. Employee can mark their own attendance.
     2. Admin/HR/TeamLead can mark for others.
     3. TeamLead is restricted to their department.
-    4. Saturdays and Sundays are automatically marked Holiday.
+    4. Saturdays, Sundays and company holidays are days off. Someone who
+       worked that day can be marked Present, Late, Half-Day or WFH;
+       marking Holiday puts the day back to off.
     5. Existing records are updated instead of duplicated.
     """
 
@@ -161,17 +182,27 @@ def mark_attendance(
     )
 
     # --------------------------------------------------
-    # WEEKEND HOLIDAY LOGIC
-    # Monday = 0, Saturday = 5, Sunday = 6
+    # DAYS OFF (weekends and company holidays)
+    # People sometimes work on a day off, in the office or from home.
+    # On those days only "worked" statuses, or Holiday, make sense.
     # --------------------------------------------------
 
-    if attendance_date.weekday() in (5, 6):
+    day_off = _day_off_name(db, attendance_date)
+    if day_off and attendance_data.status not in DAY_OFF_STATUSES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"{attendance_date:%d %b %Y} is a day off ({day_off}). "
+                "Mark Present, WFH or Half-Day if they worked, or Holiday if they did not."
+            ),
+        )
 
+    if attendance_data.status == "Holiday":
         attendance_values = {
             "status": "Holiday",
             "check_in": None,
             "check_out": None,
-            "remarks": "Automatically marked as Holiday (weekend).",
+            "remarks": attendance_data.remarks,
         }
 
     else:
